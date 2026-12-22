@@ -4,7 +4,7 @@
 <section class="dashboard-head">
   <div>
     <h1>{{ bracket['name'] }}</h1>
-    <p class="sub">{{ teams|length }} teams -> {{ bracket['size'] }} bracket | Seeding: {{ bracket['seeding_mode'] }}</p>
+    <p class="sub">{{ teams|length }} teams, {{ bracket['size'] }}-slot bracket | Seeding: {{ bracket['seeding_mode'] }}</p>
     <p class="mini">Owner: {{ bracket['owner_name'] }} | Collaborators: {{ collaborator_count }}</p>
     <p class="mini">Share code: {{ bracket['share_code'] }}</p>
     <p class="mini">BYE teams: {% if bye_teams %}{{ bye_teams|join(', ') }}{% else %}None{% endif %}</p>
@@ -40,6 +40,11 @@
   <h2>Champion: <span id="champion-name">{{ rounds[-1][0]['winner'] or '' }}</span></h2>
 </section>
 
+<div class="zoom-controls board-zoom-controls" aria-label="Bracket zoom controls">
+  <button type="button" class="ghost" id="zoom-out" aria-label="Zoom out">-</button>
+  <button type="button" class="ghost" id="zoom-in" aria-label="Zoom in">+</button>
+</div>
+
 <section
   class="rounds-board"
   id="rounds-board"
@@ -47,10 +52,6 @@
   data-rounds='{{ rounds|tojson|safe }}'
   data-standings='{{ vote_standings|tojson|safe }}'
 >
-  <div class="zoom-controls board-zoom-controls" aria-label="Bracket zoom controls">
-    <button type="button" class="ghost" id="zoom-out">-</button>
-    <button type="button" class="ghost" id="zoom-in">+</button>
-  </div>
   {% for round in rounds %}
     {% set round_index = loop.index0 %}
     <article class="round-column" data-round-index="{{ loop.index0 }}">
@@ -60,8 +61,8 @@
         {% set key = round_index ~ ':' ~ loop.index0 %}
         {% set standing = vote_standings.get(key, {}) %}
         <div class="match" data-match-index="{{ loop.index0 }}">
-          <button class="team-btn vote-btn{% if match['winner'] == match['team1'] %} winner{% endif %}{% if standing.get('my_vote') == match['team1'] %} my-vote{% endif %}" {% if not match['team1'] or match['team1'] == 'BYE' %}disabled{% endif %} data-team="{{ match['team1'] or '' }}">{{ match['team1'] or 'TBD' }}</button>
-          <button class="team-btn vote-btn{% if match['winner'] == match['team2'] %} winner{% endif %}{% if standing.get('my_vote') == match['team2'] %} my-vote{% endif %}" {% if not match['team2'] or match['team2'] == 'BYE' %}disabled{% endif %} data-team="{{ match['team2'] or '' }}">{{ match['team2'] or 'TBD' }}</button>
+          <button class="team-btn vote-btn{% if match['team1'] and match['winner'] == match['team1'] %} winner{% endif %}{% if match['team1'] and standing.get('my_vote') == match['team1'] %} my-vote{% endif %}" {% if not match['team1'] or match['team1'] == 'BYE' %}disabled{% endif %} data-team="{{ match['team1'] or '' }}">{{ match['team1'] or 'TBD' }}</button>
+          <button class="team-btn vote-btn{% if match['team2'] and match['winner'] == match['team2'] %} winner{% endif %}{% if match['team2'] and standing.get('my_vote') == match['team2'] %} my-vote{% endif %}" {% if not match['team2'] or match['team2'] == 'BYE' %}disabled{% endif %} data-team="{{ match['team2'] or '' }}">{{ match['team2'] or 'TBD' }}</button>
           <p class="standing" data-standing-key="{{ key }}">
             {{ standing.get('team1_votes', 0) }} - {{ standing.get('team2_votes', 0) }}
           </p>

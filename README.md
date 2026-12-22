@@ -26,6 +26,15 @@ python app.py
 
 Open http://127.0.0.1:5000
 
+## Deploy on Vercel
+
+Vercel wipes local files, so SQLite can't hold data there. Set these environment variables, then redeploy:
+
+- `DATABASE_URL` (or `POSTGRES_URL`): a hosted Postgres connection string. Adding a Postgres database such as Neon from the project's **Storage** tab sets this for you.
+- `SECRET_KEY`: a long random string, e.g. from `python3 -c "import secrets; print(secrets.token_hex(32))"`. Without it, login cookies can be forged.
+
+Tables are created automatically on first request.
+
 ## Email setup (free API)
 
 This project is wired for Resend as an email provider.
@@ -41,5 +50,5 @@ If `RESEND_API_KEY` is not set, invites and recovery links are still generated, 
 
 ## Notes
 
-- Data is stored in `app.db` (SQLite) in the project root.
+- Without `DATABASE_URL`, data is stored in `app.db` (SQLite) in the project root.
 - Existing databases are migrated automatically on app start.

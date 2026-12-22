@@ -9,17 +9,17 @@
     <div class="split">
       <div class="stack">
         <label>Bracket Name</label>
-        <input type="text" name="name" placeholder="Summer Cup" />
+        <input type="text" name="name" placeholder="Summer Cup" value="{{ name or '' }}" />
 
         <label>Teams (one per line)</label>
-        <textarea id="teams-input" name="teams" rows="12" placeholder="Team Alpha&#10;Team Bravo&#10;Team Charlie" required></textarea>
+        <textarea id="teams-input" name="teams" rows="12" placeholder="Team Alpha&#10;Team Bravo&#10;Team Charlie" required>{{ teams_text or '' }}</textarea>
       </div>
 
       <div class="stack">
         <label>Seeding</label>
         <select name="seeding_mode" id="seeding-mode">
           <option value="order">Use pasted order</option>
-          <option value="random">Randomize</option>
+          <option value="random"{% if seeding_mode == 'random' %} selected{% endif %}>Randomize</option>
         </select>
 
         <button type="button" id="prepare-byes">Prepare BYEs</button>

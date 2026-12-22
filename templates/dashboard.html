@@ -26,8 +26,8 @@
   {% for card in cards %}
   <article class="card bracket-card">
     <h3>{{ card.name }}</h3>
-    <p>{{ card.team_count }} teams -> {{ card.size }} bracket</p>
-    <p>Updated: {{ card.updated_at }}</p>
+    <p>{{ card.team_count }} teams, {{ card.size }}-slot bracket</p>
+    <p>Updated: {{ card.updated_at|friendly_date }}</p>
     <p>Champion: {{ card.champion or 'TBD' }}</p>
     <p class="mini">Role: {{ card.access_role|capitalize }}</p>
     <p class="mini">Share code: {{ card.share_code }}</p>

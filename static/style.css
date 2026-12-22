@@ -266,23 +266,25 @@ button.ghost:disabled,
   border: 1px solid var(--line);
   border-radius: 14px;
   background: linear-gradient(165deg, rgba(255, 255, 255, 0.78), rgba(245, 241, 232, 0.74));
-  min-height: var(--board-height, 420px);
-  align-items: flex-start;
-  scroll-behavior: smooth;
+  min-height: 420px;
+  align-items: stretch;
   scroll-snap-type: x proximity;
+  scroll-padding-inline: var(--board-content-inset);
   overscroll-behavior-x: contain;
   -webkit-overflow-scrolling: touch;
   cursor: grab;
-  zoom: var(--board-zoom);
 }
 
 .rounds-board.dragging {
   cursor: grabbing;
+  scroll-snap-type: none;
   user-select: none;
 }
 
 .round-column {
-  min-width: clamp(210px, 22vw, 250px);
+  zoom: var(--board-zoom);
+  flex: 0 0 clamp(210px, 22vw, 250px);
+  min-width: 0;
   position: relative;
   z-index: 2;
   display: flex;
@@ -297,11 +299,12 @@ button.ghost:disabled,
 }
 
 .round-matches {
-  min-height: calc(var(--board-height, 420px) - 36px);
+  flex: 1;
   display: flex;
   flex-direction: column;
-  justify-content: flex-start;
-  row-gap: 0.6rem;
+  /* Equal-height columns + space-around centers each match between the two that feed it. */
+  justify-content: space-around;
+  row-gap: 16px;
 }
 
 .match {
@@ -324,6 +327,7 @@ button.ghost:disabled,
   background: #fcfbf8;
   color: var(--ink);
   font-size: 0.93rem;
+  overflow-wrap: anywhere;
 }
 
 .connector-layer {
@@ -380,10 +384,9 @@ button.ghost:disabled,
 }
 
 .board-zoom-controls {
-  position: absolute;
-  right: var(--board-content-inset);
-  top: var(--board-content-inset);
-  z-index: 4;
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 0.5rem;
 }
 
 .action-feedback {
@@ -393,6 +396,7 @@ button.ghost:disabled,
   padding: 0.48rem 0.62rem;
   font-size: 0.9rem;
   margin-bottom: 0.75rem;
+  overflow-wrap: anywhere;
 }
 
 .action-feedback[data-state="success"] {

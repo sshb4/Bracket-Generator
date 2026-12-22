@@ -1,3 +1,16 @@
+async function postJson(url, body) {
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body || {}),
+    });
+    return { ok: res.ok, data: await res.json() };
+  } catch (_err) {
+    return { ok: false, data: { error: "Something went wrong. Check your connection and try again." } };
+  }
+}
+
 function nextPowerOfTwo(n) {
   let size = 1;
   while (size < n) size *= 2;
@@ -94,13 +107,20 @@ function setupByePreparation() {
     list.dataset.preparedFor = teams.join("|");
 
     list.innerHTML = "";
-    teams.forEach((team) => {
-      const id = `bye-${team.replace(/\s+/g, "-").toLowerCase()}`;
-      const row = document.createElement("label");
-      row.className = "bye-item";
-      row.innerHTML = `<input type="checkbox" id="${id}" name="bye_teams" value="${team}"> <span>${team}</span>`;
-      list.appendChild(row);
-    });
+    if (requiredByes > 0) {
+      teams.forEach((team) => {
+        const row = document.createElement("label");
+        row.className = "bye-item";
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.name = "bye_teams";
+        checkbox.value = team;
+        const name = document.createElement("span");
+        name.textContent = team;
+        row.append(checkbox, name);
+        list.appendChild(row);
+      });
+    }
 
     updateSummaryAndLimit(requiredByes);
     list.onchange = () => updateSummaryAndLimit(requiredByes);
@@ -148,63 +168,6 @@ function setFeedbackWithUndo(message, onUndo) {
   actionFeedback.dataset.state = "success";
 }
 
-function layoutRounds(roundsBoard) {
-  const cols = Array.from(roundsBoard.querySelectorAll(".round-column"));
-  if (cols.length === 0) return;
-
-  const firstRoundMatches = cols[0].querySelectorAll(".match");
-  if (firstRoundMatches.length === 0) return;
-
-  const matchHeight = firstRoundMatches[0].offsetHeight || 96;
-  const baseGap = 16;
-  const titleAllowance = 44;
-  const minBoardHeight = 420;
-
-  const firstRoundHeight =
-    firstRoundMatches.length * matchHeight +
-    Math.max(0, firstRoundMatches.length - 1) * baseGap +
-    titleAllowance;
-
-  const boardHeight = Math.max(minBoardHeight, firstRoundHeight);
-  roundsBoard.style.setProperty("--board-height", `${boardHeight}px`);
-
-  cols.forEach((col) => {
-    const matchesWrap = col.querySelector(".round-matches");
-    if (!matchesWrap) return;
-
-    const matches = matchesWrap.querySelectorAll(".match");
-    const count = matches.length;
-    if (count <= 1) {
-      matchesWrap.style.rowGap = "0px";
-      matchesWrap.style.paddingTop = "0px";
-      return;
-    }
-
-    const available = Math.max(0, boardHeight - titleAllowance - count * matchHeight);
-    const gap = Math.max(baseGap, available / (count - 1));
-    matchesWrap.style.rowGap = `${gap}px`;
-    matchesWrap.style.paddingTop = "0px";
-  });
-}
-
-function setupBoardScrollEnhancements(roundsBoard) {
-  if (!roundsBoard || roundsBoard.dataset.scrollEnhanced === "1") return;
-  roundsBoard.dataset.scrollEnhanced = "1";
-
-  // Let mouse-wheel users scroll wide brackets horizontally without holding Shift.
-  roundsBoard.addEventListener(
-    "wheel",
-    (event) => {
-      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
-      if (roundsBoard.scrollWidth <= roundsBoard.clientWidth) return;
-
-      event.preventDefault();
-      roundsBoard.scrollLeft += event.deltaY;
-    },
-    { passive: false }
-  );
-}
-
 function setupBoardDragPan(roundsBoard) {
   if (!roundsBoard || roundsBoard.dataset.dragPan === "1") return;
   roundsBoard.dataset.dragPan = "1";
@@ -215,11 +178,11 @@ function setupBoardDragPan(roundsBoard) {
   let moved = false;
 
   roundsBoard.addEventListener("mousedown", (event) => {
+    moved = false;
     const target = event.target;
     if (target.closest("button, a, input, select, textarea, label")) return;
 
     isDown = true;
-    moved = false;
     startX = event.pageX;
     startScrollLeft = roundsBoard.scrollLeft;
     roundsBoard.classList.add("dragging");
@@ -335,7 +298,7 @@ function drawConnectors(roundsBoard) {
 }
 
 function renderRounds(roundsBoard, rounds, standings) {
-  roundsBoard.innerHTML = "";
+  roundsBoard.querySelectorAll(".round-column").forEach((col) => col.remove());
 
   rounds.forEach((round, roundIndex) => {
     const col = document.createElement("article");
@@ -361,8 +324,8 @@ function renderRounds(roundsBoard, rounds, standings) {
       top.className = [
         "team-btn",
         "vote-btn",
-        match.winner === match.team1 ? "winner" : "",
-        standing.my_vote === match.team1 ? "my-vote" : "",
+        match.team1 && match.winner === match.team1 ? "winner" : "",
+        match.team1 && standing.my_vote === match.team1 ? "my-vote" : "",
       ]
         .filter(Boolean)
         .join(" ");
@@ -374,8 +337,8 @@ function renderRounds(roundsBoard, rounds, standings) {
       bottom.className = [
         "team-btn",
         "vote-btn",
-        match.winner === match.team2 ? "winner" : "",
-        standing.my_vote === match.team2 ? "my-vote" : "",
+        match.team2 && match.winner === match.team2 ? "winner" : "",
+        match.team2 && standing.my_vote === match.team2 ? "my-vote" : "",
       ]
         .filter(Boolean)
         .join(" ");
@@ -398,7 +361,6 @@ function renderRounds(roundsBoard, rounds, standings) {
     roundsBoard.appendChild(col);
   });
 
-  layoutRounds(roundsBoard);
   drawConnectors(roundsBoard);
 }
 
@@ -431,23 +393,17 @@ function setupBracketInteractions() {
   const confirmResetBtn = document.getElementById("confirm-reset");
 
   async function castVote(roundIndex, matchIndex, team) {
-    const res = await fetch(`/api/brackets/${bracketId}/vote`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ round_index: roundIndex, match_index: matchIndex, team }),
-    });
-
-    const data = await res.json();
-    if (!res.ok) {
+    const { ok, data } = await postJson(`/api/brackets/${bracketId}/vote`, { round_index: roundIndex, match_index: matchIndex, team });
+    if (!ok) {
       setFeedback(data.error || "Could not submit vote.", "error");
-      return;
+      return false;
     }
 
     rounds = data.rounds;
     standings = data.standings || {};
     renderRounds(board, rounds, standings);
     syncChampion(data.champion);
-    setFeedback(`Vote submitted for ${team}.`, "success");
+    return true;
   }
 
   async function undoLastVote() {
@@ -455,14 +411,8 @@ function setupBracketInteractions() {
     const { roundIndex, matchIndex, previousVote } = lastVoteAction;
     const undoTeam = previousVote || null;
 
-    const res = await fetch(`/api/brackets/${bracketId}/vote`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ round_index: roundIndex, match_index: matchIndex, team: undoTeam }),
-    });
-
-    const data = await res.json();
-    if (!res.ok) {
+    const { ok, data } = await postJson(`/api/brackets/${bracketId}/vote`, { round_index: roundIndex, match_index: matchIndex, team: undoTeam });
+    if (!ok) {
       setFeedback(data.error || "Could not undo vote.", "error");
       return;
     }
@@ -488,19 +438,14 @@ function setupBracketInteractions() {
     const matchIndex = Number(match.dataset.matchIndex);
     const key = `${roundIndex}:${matchIndex}`;
     const previousVote = standings[key]?.my_vote || null;
-    await castVote(roundIndex, matchIndex, team);
+    if (!(await castVote(roundIndex, matchIndex, team))) return;
     lastVoteAction = { roundIndex, matchIndex, previousVote };
     setFeedbackWithUndo(`Vote submitted for ${team}.`, undoLastVote);
   });
 
   async function resetBracketVotes() {
-    const res = await fetch(`/api/brackets/${bracketId}/reset`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-    });
-
-    const data = await res.json();
-    if (!res.ok) {
+    const { ok, data } = await postJson(`/api/brackets/${bracketId}/reset`);
+    if (!ok) {
       setFeedback(data.error || "Could not reset bracket.", "error");
       return;
     }
@@ -528,14 +473,13 @@ function setupBracketInteractions() {
   }
 
   renderRounds(board, rounds, standings);
-  setupBoardScrollEnhancements(board);
   setupBoardDragPan(board);
   setupBoardZoomControls(board, () => {
-    layoutRounds(board);
     drawConnectors(board);
   });
+  // Web fonts change match heights, so redraw the lines once they load.
+  document.fonts?.ready.then(() => drawConnectors(board));
   window.addEventListener("resize", () => {
-    layoutRounds(board);
     drawConnectors(board);
   });
 }
@@ -554,14 +498,9 @@ function setupShareButton() {
       const modeSelect = document.getElementById("share-mode");
       const mode = modeSelect ? modeSelect.value : "filled";
 
-      const res = await fetch(`/api/brackets/${bracketId}/share`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode }),
-      });
-      const data = await res.json();
+      const { ok, data } = await postJson(`/api/brackets/${bracketId}/share`, { mode });
 
-      if (!res.ok) {
+      if (!ok) {
         setFeedback(data.error || "Unable to create share link.", "error");
         return;
       }
@@ -593,14 +532,9 @@ function setupInviteButton() {
     }
 
     const bracketId = inviteBtn.dataset.bracketId;
-    const res = await fetch(`/api/brackets/${bracketId}/invite`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email }),
-    });
-    const data = await res.json();
+    const { ok, data } = await postJson(`/api/brackets/${bracketId}/invite`, { email });
 
-    if (!res.ok) {
+    if (!ok) {
       setFeedback(data.error || "Could not send invite.", "error");
       return;
     }
@@ -609,7 +543,7 @@ function setupInviteButton() {
     if (data.email_sent) {
       setFeedback("Invite sent via email.", "success");
     } else {
-      setFeedback("Invite created. Email API not configured, link logged in server output.", "info");
+      setFeedback(`Invite created, but the email couldn't be sent. Send them this link: ${data.invite_url}`, "info");
     }
   });
 }
