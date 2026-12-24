@@ -53,3 +53,14 @@ If `RESEND_API_KEY` is not set, invites and recovery links are still generated, 
 
 - Without `DATABASE_URL`, data is stored in `app.db` (SQLite) in the project root.
 - Existing databases are migrated automatically on app start.
+
+## Guest play
+
+Open `/play` to build a bracket without an account or database. The server generates
+the initial matchups. Picks, undo, and reset run in the browser. Return to
+`/play` in the same tab to resume. Closing the tab ends access. This mode does
+not support share codes, invitations, or saving to an account.
+
+On Vercel without Postgres, Continue as Guest uses this mode by default.
+With shared storage, solo guest picks appear immediately and sync in click order.
+If the server rejects a save, the open bracket remains playable in the tab.

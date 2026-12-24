@@ -262,7 +262,7 @@ _db_ready = False
 @app.before_request
 def ensure_db_initialized():
     global _db_ready
-    if _db_ready or request.endpoint == "static":
+    if _db_ready or request.endpoint in {"static", "solo", "solo_create"}:
         return
     init_db()
     _db_ready = True
@@ -294,9 +294,10 @@ def login_required(view):
     def wrapped(*args, **kwargs):
         if current_user() is None:
             had_session = "user_id" in session
-            session.clear()
             if request.path.startswith("/api/"):
+                # A missing row on one worker shouldn't erase a valid browser session.
                 return jsonify({"error": "Please log in again."}), 401
+            session.clear()
             if request.method == "GET":
                 session["next_path"] = request.full_path.rstrip("?")
             if had_session:
@@ -332,10 +333,10 @@ def normalized_teams_from_text(raw_text):
     return [line for line in lines if line]
 
 
-def build_first_round(teams, bracket_size, bye_teams, seeding_mode):
+def build_first_round(teams, bracket_size, bye_teams, seeding_mode, rng=random):
     seeded_teams = teams[:]
     if seeding_mode == "random":
-        random.shuffle(seeded_teams)
+        rng.shuffle(seeded_teams)
 
     byes_in_seed_order = [team for team in seeded_teams if team in bye_teams]
     non_byes_in_seed_order = [team for team in seeded_teams if team not in bye_teams]
@@ -609,6 +610,9 @@ def start_guest():
     if current_user() is not None:
         return redirect(url_for("dashboard"))
 
+    if ON_VERCEL and not POSTGRES_URL and not session.get("next_path"):
+        return redirect(url_for("solo"))
+
     # Keep ownership and votes tied to a unique ID even without credentials.
     db = get_db()
     user = db.execute(
@@ -826,15 +830,35 @@ def new_bracket():
 @app.route("/brackets/create", methods=["POST"])
 @login_required
 def create_bracket():
+    return generate_bracket()
+
+
+@app.get("/play")
+def solo():
+    return render_template("new_bracket.html", solo=True, solo_id=uuid.uuid4().hex)
+
+
+@app.post("/play/create")
+def solo_create():
+    return generate_bracket(solo=True)
+
+
+def generate_bracket(solo=False):
     name = request.form.get("name", "Untitled Bracket").strip() or "Untitled Bracket"
     teams_text = request.form.get("teams", "")
     seeding_mode = request.form.get("seeding_mode", "order")
     bye_teams = request.form.getlist("bye_teams")
 
+    if solo:
+        try:
+            solo_id = uuid.UUID(request.form.get("solo_id", "")).hex
+        except ValueError:
+            solo_id = uuid.uuid4().hex
+
     def form_error(message):
         flash(message)
         return render_template(
-            "new_bracket.html", user=current_user(), name=name, teams_text=teams_text, seeding_mode=seeding_mode
+            "new_bracket.html", solo=solo, solo_id=uuid.uuid4().hex, name=name, teams_text=teams_text, seeding_mode=seeding_mode
         )
 
     teams = normalized_teams_from_text(teams_text)
@@ -863,8 +887,18 @@ def create_bracket():
     else:
         bye_teams = []
 
-    first_round = build_first_round(teams, bracket_size, bye_teams, seeding_mode)
+    # Reopening a tab-local bracket must reproduce the same shuffled matchups.
+    rng = random.Random(solo_id) if solo else random
+    first_round = build_first_round(teams, bracket_size, bye_teams, seeding_mode, rng)
     rounds = build_rounds(first_round)
+
+    if solo:
+        return render_template(
+            "view_bracket.html", solo=True, is_owner=True, collaborator_count=0,
+            bracket=dict(id=solo_id, name=name, size=bracket_size, seeding_mode=seeding_mode),
+            teams=teams, bye_teams=bye_teams, rounds=rounds,
+            vote_standings=summarize_votes_for_rounds(rounds, {}, {}),
+        )
 
     db = get_db()
     now = serialize_datetime_now()

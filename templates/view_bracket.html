@@ -5,24 +5,30 @@
   <div>
     <h1>{{ bracket['name'] }}</h1>
     <p class="sub">{{ teams|length }} teams, {{ bracket['size'] }}-slot bracket | Seeding: {{ bracket['seeding_mode'] }}</p>
+    {% if solo %}
+    <p class="mini">Guest mode · Picks stay in this tab.</p>
+    {% else %}
     <p class="mini">Owner: {{ 'Guest' if is_owner and session.get('guest') else bracket['owner_name'] }} | Collaborators: {{ collaborator_count }}</p>
     <p class="mini">Share code: {{ bracket['share_code'] }}</p>
+    {% endif %}
     <p class="mini">BYE teams: {% if bye_teams %}{{ bye_teams|join(', ') }}{% else %}None{% endif %}</p>
   </div>
   <div class="actions-row">
     {% if is_owner %}
     <button type="button" class="ghost" id="reset-bracket">Clear All Votes</button>
+    {% if not solo %}
     <select id="share-mode">
       <option value="filled">Share filled picks</option>
       <option value="empty">Share empty bracket</option>
     </select>
     <button type="button" id="copy-share" data-bracket-id="{{ bracket['id'] }}">Copy Share Link</button>
     {% endif %}
-    <a class="button-like ghost" href="{{ url_for('dashboard') }}">Back</a>
+    {% endif %}
+    <a class="button-like ghost" href="{{ url_for('solo' if solo else 'dashboard') }}">Back</a>
   </div>
 </section>
 
-{% if is_owner and not session.get('guest') %}
+{% if is_owner and not solo and not session.get('guest') %}
 <section class="card invite-card">
   <h2>Invite Voters</h2>
   <p class="sub">Invite by email. Votes determine each match winner in real time.</p>
@@ -34,6 +40,7 @@
 </section>
 {% endif %}
 
+<p id="guest-notice" role="status" hidden>Server disconnected. Keep this tab open to finish your bracket. Picks here won’t update shared copies.</p>
 <section id="action-feedback" class="action-feedback" data-state="info">Vote any matchup to see the current standing.</section>
 
 <section id="champion-banner" class="card champion {% if not rounds[-1][0]['winner'] %}hidden{% endif %}">
@@ -49,6 +56,15 @@
   class="rounds-board"
   id="rounds-board"
   data-bracket-id="{{ bracket['id'] }}"
+  {% if solo %}
+  data-solo="{{ bracket['id'] }}"
+  data-seeding="{{ bracket['seeding_mode'] }}"
+  data-name="{{ bracket['name'] }}"
+  data-teams='{{ teams|tojson }}'
+  data-byes='{{ bye_teams|tojson }}'
+  {% elif session.get('guest') and is_owner and not collaborator_count %}
+  data-guest-key="{{ bracket['id'] }}-{{ bracket['created_at'] }}-{{ session['user_id'] }}-{{ bracket['share_code'] }}"
+  {% endif %}
   data-rounds='{{ rounds|tojson|safe }}'
   data-standings='{{ vote_standings|tojson|safe }}'
 >

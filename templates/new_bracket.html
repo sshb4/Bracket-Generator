@@ -3,9 +3,15 @@
 {% block content %}
 <section class="card">
   <h1>Create Bracket</h1>
+  {% if solo %}
+  <p class="sub">Guest mode saves picks in this tab. Paste one team per line.</p>
+  <div id="guest-list" class="stack"></div>
+  {% else %}
   <p class="sub">Paste one team per line, choose seeding, then invite people to vote winners.</p>
 
-  <form method="post" action="{{ url_for('create_bracket') }}" id="create-bracket-form">
+  {% endif %}
+  <form method="post" action="{{ url_for('solo_create' if solo else 'create_bracket') }}" id="create-bracket-form">
+    {% if solo %}<input type="hidden" name="solo_id" value="{{ solo_id }}">{% endif %}
     <div class="split">
       <div class="stack">
         <label>Bracket Name</label>

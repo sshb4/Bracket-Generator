@@ -298,67 +298,22 @@ function drawConnectors(roundsBoard) {
 }
 
 function renderRounds(roundsBoard, rounds, standings) {
-  roundsBoard.querySelectorAll(".round-column").forEach((col) => col.remove());
-
-  rounds.forEach((round, roundIndex) => {
-    const col = document.createElement("article");
-    col.className = "round-column";
-    col.dataset.roundIndex = String(roundIndex);
-
-    const h = document.createElement("h3");
-    h.className = "round-title";
-    h.textContent = `Round ${roundIndex + 1}`;
-    col.appendChild(h);
-
-    const matchesWrap = document.createElement("div");
-    matchesWrap.className = "round-matches";
-
-    round.forEach((match, matchIndex) => {
-      const key = `${roundIndex}:${matchIndex}`;
-      const standing = standings[key] || {};
-      const m = document.createElement("div");
-      m.className = "match";
-      m.dataset.matchIndex = String(matchIndex);
-
-      const top = document.createElement("button");
-      top.className = [
-        "team-btn",
-        "vote-btn",
-        match.team1 && match.winner === match.team1 ? "winner" : "",
-        match.team1 && standing.my_vote === match.team1 ? "my-vote" : "",
-      ]
-        .filter(Boolean)
-        .join(" ");
-      top.textContent = match.team1 || "TBD";
-      top.dataset.team = match.team1 || "";
-      if (!match.team1 || match.team1 === "BYE") top.disabled = true;
-
-      const bottom = document.createElement("button");
-      bottom.className = [
-        "team-btn",
-        "vote-btn",
-        match.team2 && match.winner === match.team2 ? "winner" : "",
-        match.team2 && standing.my_vote === match.team2 ? "my-vote" : "",
-      ]
-        .filter(Boolean)
-        .join(" ");
-      bottom.textContent = match.team2 || "TBD";
-      bottom.dataset.team = match.team2 || "";
-      if (!match.team2 || match.team2 === "BYE") bottom.disabled = true;
-
-      const standingEl = document.createElement("p");
-      standingEl.className = "standing";
-      standingEl.dataset.standingKey = key;
-      standingEl.textContent = `${standing.team1_votes || 0} - ${standing.team2_votes || 0}`;
-
-      m.appendChild(top);
-      m.appendChild(bottom);
-      m.appendChild(standingEl);
-      matchesWrap.appendChild(m);
+  // Keep the original buttons mounted, including between pointerdown and click.
+  roundsBoard.querySelectorAll(".round-column").forEach((col, r) => {
+    col.querySelectorAll(".match").forEach((element, m) => {
+      const match = rounds[r][m];
+      const standing = standings[`${r}:${m}`] || {};
+      element.querySelectorAll(".vote-btn").forEach((button, i) => {
+        const team = i === 0 ? match.team1 : match.team2;
+        button.textContent = team || "TBD";
+        button.dataset.team = team || "";
+        button.disabled = !team || team === "BYE";
+        button.classList.toggle("winner", !!team && team === match.winner);
+        button.classList.toggle("my-vote", !!team && team === standing.my_vote);
+      });
+      element.querySelector(".standing").textContent =
+        `${standing.team1_votes || 0} - ${standing.team2_votes || 0}`;
     });
-
-    col.appendChild(matchesWrap);
-    roundsBoard.appendChild(col);
   });
 
   drawConnectors(roundsBoard);
@@ -378,6 +333,29 @@ function syncChampion(champion) {
   }
 }
 
+function setupGuestList() {
+  const list = document.getElementById("guest-list");
+  if (!list) return;
+  let keys;
+  try { keys = Object.keys(sessionStorage); } catch { return; }
+  for (const key of keys.filter(k => k.startsWith("solo:"))) {
+    const saved = JSON.parse(sessionStorage.getItem(key));
+    const form = document.createElement("form");
+    form.method = "post";
+    form.action = document.getElementById("create-bracket-form").action;
+    form.addEventListener("formdata", ({ formData }) => {
+      for (const [field, value] of Object.entries(saved)) {
+        for (const item of [value].flat()) formData.append(field, item);
+      }
+    });
+    const open = document.createElement("button");
+    open.className = "ghost";
+    open.textContent = `Resume ${saved.name}`;
+    form.append(open);
+    list.append(form);
+  }
+}
+
 function setupBracketInteractions() {
   const board = document.getElementById("rounds-board");
   if (!board) return;
@@ -385,77 +363,128 @@ function setupBracketInteractions() {
   const bracketId = board.dataset.bracketId;
   let rounds = JSON.parse(board.dataset.rounds || "[]");
   let standings = JSON.parse(board.dataset.standings || "{}");
-  let lastVoteAction = null;
+
 
   const resetBtn = document.getElementById("reset-bracket");
   const resetModal = document.getElementById("reset-modal");
   const cancelResetBtn = document.getElementById("cancel-reset");
   const confirmResetBtn = document.getElementById("confirm-reset");
 
-  async function castVote(roundIndex, matchIndex, team) {
-    const { ok, data } = await postJson(`/api/brackets/${bracketId}/vote`, { round_index: roundIndex, match_index: matchIndex, team });
-    if (!ok) {
-      setFeedback(data.error || "Could not submit vote.", "error");
-      return false;
+  // A solo guest can finish a bracket even if the server loses the session.
+  const solo = board.dataset.solo;
+  const guestKey = solo || board.dataset.guestKey;
+  if (solo) {
+    try {
+      sessionStorage.setItem(`solo:${solo}`, JSON.stringify({
+        solo_id: solo, name: board.dataset.name, seeding_mode: board.dataset.seeding,
+        teams: JSON.parse(board.dataset.teams).join("\n"),
+        bye_teams: JSON.parse(board.dataset.byes),
+      }));
+    } catch {
+      setFeedback("Tab storage unavailable. Keep this page open while playing.", "info");
     }
+  }
+  const draftKey = `bracket-draft:${guestKey}`;
+  let pending = Promise.resolve();
+  let localOnly = false;
 
-    rounds = data.rounds;
-    standings = data.standings || {};
+  function refresh() {
     renderRounds(board, rounds, standings);
-    syncChampion(data.champion);
-    return true;
+    syncChampion(rounds.at(-1)[0].winner);
   }
 
-  async function undoLastVote() {
-    if (!lastVoteAction) return;
-    const { roundIndex, matchIndex, previousVote } = lastVoteAction;
-    const undoTeam = previousVote || null;
-
-    const { ok, data } = await postJson(`/api/brackets/${bracketId}/vote`, { round_index: roundIndex, match_index: matchIndex, team: undoTeam });
-    if (!ok) {
-      setFeedback(data.error || "Could not undo vote.", "error");
-      return;
-    }
-
-    rounds = data.rounds;
-    standings = data.standings || {};
-    renderRounds(board, rounds, standings);
-    syncChampion(data.champion);
-    lastVoteAction = null;
-    setFeedback("Last vote undone.", "success");
+  function applyGuestPicks() {
+    rounds.forEach((matches, r) => matches.forEach((match, m) => {
+      if (r > 0) {
+        match.team1 = rounds[r - 1][2 * m].winner;
+        match.team2 = rounds[r - 1][2 * m + 1].winner;
+      }
+      const { team1, team2 } = match;
+      const key = `${r}:${m}`;
+      const pick = standings[key]?.my_vote;
+      standings[key] = {
+        my_vote: pick,
+        team1_votes: Number(!!pick && pick === team1),
+        team2_votes: Number(!!pick && pick === team2),
+      };
+      match.winner = null;
+      if (team1 && team2) {
+        if (team1 === "BYE") match.winner = team2;
+        else if (team2 === "BYE") match.winner = team1;
+        else if (pick === team1 || pick === team2) match.winner = pick;
+      }
+    }));
+    refresh();
   }
 
-  board.addEventListener("click", async (event) => {
+  function showLocalNotice() {
+    localOnly = true;
+    const notice = document.getElementById("guest-notice");
+    if (notice) notice.hidden = false;
+    const share = document.getElementById("copy-share");
+    if (share) share.disabled = true;
+  }
+
+  function change(action, payload, message, undo = null) {
+    const feedback = () => undo ? setFeedbackWithUndo(message, undo) : setFeedback(message, "success");
+    if (guestKey) {
+      if (action === "reset") standings = {};
+      else standings[`${payload.round_index}:${payload.match_index}`].my_vote = payload.team;
+      applyGuestPicks();
+      feedback();
+      try { sessionStorage.setItem(draftKey, JSON.stringify(standings)); } catch {}
+    }
+
+    if (solo) return;
+
+    // Send edits in click order. Late responses must never roll back a newer guest pick.
+    const request = pending.then(async () => {
+      if (localOnly) return;
+      const { ok, data } = await postJson(`/api/brackets/${bracketId}/${action}`, payload);
+      if (guestKey) {
+        if (!ok) showLocalNotice();
+        else if (pending === request) {
+          try { sessionStorage.removeItem(draftKey); } catch {}
+        }
+        return;
+      }
+      if (!ok) {
+        setFeedback(data.error || "Could not save changes.", "error");
+        return;
+      }
+      rounds = data.rounds;
+      standings = data.standings;
+      refresh();
+      feedback();
+    });
+    pending = request;
+  }
+
+  board.addEventListener("click", (event) => {
     const btn = event.target.closest(".vote-btn");
     if (!btn || btn.disabled) return;
-
-    const match = btn.closest(".match");
-    const col = btn.closest(".round-column");
     const team = btn.dataset.team;
-    if (!team || team === "BYE") return;
-
-    const roundIndex = Number(col.dataset.roundIndex);
-    const matchIndex = Number(match.dataset.matchIndex);
-    const key = `${roundIndex}:${matchIndex}`;
-    const previousVote = standings[key]?.my_vote || null;
-    if (!(await castVote(roundIndex, matchIndex, team))) return;
-    lastVoteAction = { roundIndex, matchIndex, previousVote };
-    setFeedbackWithUndo(`Vote submitted for ${team}.`, undoLastVote);
+    const round_index = Number(btn.closest(".round-column").dataset.roundIndex);
+    const match_index = Number(btn.closest(".match").dataset.matchIndex);
+    const previous = standings[`${round_index}:${match_index}`]?.my_vote || null;
+    const position = { round_index, match_index };
+    change("vote", { ...position, team }, `Picked ${team}.`, () => {
+      change("vote", { ...position, team: previous }, "Last vote undone.");
+    });
   });
 
-  async function resetBracketVotes() {
-    const { ok, data } = await postJson(`/api/brackets/${bracketId}/reset`);
-    if (!ok) {
-      setFeedback(data.error || "Could not reset bracket.", "error");
-      return;
+  if (guestKey) {
+    let draft;
+    try { draft = JSON.parse(sessionStorage.getItem(draftKey)); } catch {}
+    if (draft) {
+      standings = draft;
+      applyGuestPicks();
+      if (!solo) showLocalNotice();
     }
-
-    rounds = data.rounds;
-    standings = data.standings || {};
-    renderRounds(board, rounds, standings);
-    syncChampion(data.champion);
-    setFeedback("All votes cleared.", "success");
   }
+
+  // A filled share should include every pick made before copying.
+  board.waitForVotes = () => pending;
 
   if (resetBtn && resetModal && cancelResetBtn && confirmResetBtn) {
     resetBtn.addEventListener("click", () => {
@@ -468,7 +497,7 @@ function setupBracketInteractions() {
 
     confirmResetBtn.addEventListener("click", async () => {
       resetModal.close();
-      await resetBracketVotes();
+      change("reset", {}, "All votes cleared.");
     });
   }
 
@@ -495,6 +524,8 @@ function setupShareButton() {
   buttons.forEach((btn) => {
     btn.addEventListener("click", async () => {
       const bracketId = btn.dataset.bracketId;
+      await document.getElementById("rounds-board")?.waitForVotes?.();
+      if (btn.disabled) return;
       const modeSelect = document.getElementById("share-mode");
       const mode = modeSelect ? modeSelect.value : "filled";
 
@@ -548,6 +579,7 @@ function setupInviteButton() {
   });
 }
 
+setupGuestList();
 setupByePreparation();
 setupBracketInteractions();
 setupShareButton();

@@ -40,3 +40,18 @@ class GuestTests(unittest.TestCase):
         self.client.post("/login", data=credentials)
         self.assertIn(b"Champion: A", self.client.get("/dashboard").data)
         self.assertIn(b"Invite Voters", self.client.get("/brackets/1").data)
+
+
+class SoloTests(unittest.TestCase):
+    def test_host_without_shared_storage(self):
+        with patch.object(app, "ON_VERCEL", True), patch.object(app, "POSTGRES_URL", ""), \
+                patch.object(app, "_db_ready", True), patch.object(app, "get_db", side_effect=AssertionError):
+            client = app.app.test_client()
+            self.assertEqual(client.post("/guest").location, "/play")
+            self.assertIn(b"/play/create", client.get("/play").data)
+            form = dict(solo_id="a" * 32, name="Cup", seeding_mode="random",
+                        teams="A\nB\nC", bye_teams="B")
+            page = client.post("/play/create", data=form)
+            self.assertIn(b'data-solo="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"', page.data)
+            self.assertNotIn(b'id="copy-share"', page.data)
+            self.assertEqual(page.data, client.post("/play/create", data=form).data)
