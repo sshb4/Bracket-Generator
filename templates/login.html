@@ -15,6 +15,11 @@
     <button type="submit">Log In</button>
   </form>
 
+  <form method="post" action="{{ url_for('start_guest') }}" class="stack guest-entry">
+    <button type="submit" class="ghost">Continue as Guest</button>
+  </form>
+  <p class="mini">No account needed. Guest access lasts for this browser session.</p>
+
   <p class="muted"><a href="{{ url_for('forgot_password') }}">Forgot password?</a></p>
   <p class="muted">No account yet? <a href="{{ url_for('register') }}">Create one</a>.</p>
 </section>

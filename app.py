@@ -44,6 +44,7 @@ app = Flask(__name__)
 app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "dev-secret-change-me")
 PASSWORD_HASH_METHOD = "pbkdf2:sha256"
 SHARE_CODE_LENGTH = 4
+GUEST_PASSWORD = "!"  # Never a valid password hash.
 
 
 @app.after_request
@@ -283,6 +284,8 @@ def log_in(user):
     session.clear()
     session["user_id"] = user["id"]
     session["user_fp"] = user_fingerprint(user)
+    if user["password_hash"] == GUEST_PASSWORD:
+        session["guest"] = True
     return next_path or url_for("dashboard")
 
 
@@ -601,6 +604,21 @@ def index():
     return redirect(url_for("login"))
 
 
+@app.post("/guest")
+def start_guest():
+    if current_user() is not None:
+        return redirect(url_for("dashboard"))
+
+    # Keep ownership and votes tied to a unique ID even without credentials.
+    db = get_db()
+    user = db.execute(
+        "INSERT INTO users (username, password_hash, created_at) VALUES (?, ?, ?) RETURNING *",
+        (f"guest-{uuid.uuid4().hex}", GUEST_PASSWORD, serialize_datetime_now()),
+    ).fetchone()
+    db.commit()
+    return redirect(log_in(user))
+
+
 @app.route("/register", methods=["GET", "POST"])
 def register():
     if request.method == "POST":
@@ -614,25 +632,27 @@ def register():
 
         db = get_db()
         try:
-            db.execute(
-                """
-                INSERT INTO users (username, email, password_hash, created_at)
-                VALUES (?, ?, ?, ?)
-                """,
-                (
-                    username,
-                    email,
-                    generate_password_hash(password, method=PASSWORD_HASH_METHOD),
-                    serialize_datetime_now(),
-                ),
-            )
+            password_hash = generate_password_hash(password, method=PASSWORD_HASH_METHOD)
+            guest = current_user()
+            if guest is not None and guest["password_hash"] == GUEST_PASSWORD:
+                user = db.execute(
+                    "UPDATE users SET username = ?, email = ?, password_hash = ? WHERE id = ? AND password_hash = ? RETURNING *",
+                    (username, email, password_hash, guest["id"], GUEST_PASSWORD),
+                ).fetchone()
+            else:
+                user = db.execute(
+                    "INSERT INTO users (username, email, password_hash, created_at) VALUES (?, ?, ?, ?) RETURNING *",
+                    (username, email, password_hash, serialize_datetime_now()),
+                ).fetchone()
+            if user is None:
+                flash("Guest session expired. Please sign in again.")
+                return redirect(url_for("login"))
             db.commit()
         except INTEGRITY_ERRORS:
             db.rollback()
             flash("Username or email is already in use.")
             return render_template("register.html")
 
-        user = db.execute("SELECT * FROM users WHERE username = ?", (username,)).fetchone()
         next_url = log_in(user)
         flash("Account created and signed in.")
         return redirect(next_url)
@@ -652,7 +672,7 @@ def login():
             (identity, identity),
         ).fetchone()
 
-        if user is None or not check_password_hash(user["password_hash"], password):
+        if user is None or user["password_hash"] == GUEST_PASSWORD or not check_password_hash(user["password_hash"], password):
             flash("Invalid credentials.")
             return render_template("login.html")
 
@@ -1031,6 +1051,8 @@ def get_share_link(bracket_id):
 @app.route("/api/brackets/<int:bracket_id>/invite", methods=["POST"])
 @login_required
 def invite_to_bracket(bracket_id):
+    if session.get("guest"):
+        return jsonify({"error": "Create an account to send email invites."}), 403
     row = get_bracket(bracket_id)
     if row is None:
         return jsonify({"error": "Bracket not found."}), 404
@@ -1086,7 +1108,7 @@ def accept_invite(token):
 
     user = current_user()
     if not user or not user["email"]:
-        flash("Add an email to your account before accepting invites.")
+        flash("Sign in with the invited email address to accept this invitation.")
         return redirect(url_for("dashboard"))
 
     if user["email"].lower() != invite["email"].lower():

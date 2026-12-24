@@ -3,8 +3,13 @@
 {% block content %}
 <section class="dashboard-head">
   <div>
+    {% if session.get('guest') %}
+    <h1>Guest Brackets</h1>
+    <p class="sub">Access lasts for this browser session. <a href="{{ url_for('register') }}">Create an account</a> to keep your brackets.</p>
+    {% else %}
     <h1>{{ user['username'] }}'s Brackets</h1>
     <p class="sub">Create brackets, invite voters, and share filled or empty copies.</p>
+    {% endif %}
   </div>
   <a class="button-like" href="{{ url_for('new_bracket') }}">Create New</a>
 </section>

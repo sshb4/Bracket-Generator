@@ -102,6 +102,10 @@ h3 {
   color: var(--muted);
 }
 
+.guest-entry {
+  margin-top: 0.75rem;
+}
+
 .stack {
   display: flex;
   flex-direction: column;

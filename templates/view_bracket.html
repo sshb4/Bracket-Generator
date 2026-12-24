@@ -5,7 +5,7 @@
   <div>
     <h1>{{ bracket['name'] }}</h1>
     <p class="sub">{{ teams|length }} teams, {{ bracket['size'] }}-slot bracket | Seeding: {{ bracket['seeding_mode'] }}</p>
-    <p class="mini">Owner: {{ bracket['owner_name'] }} | Collaborators: {{ collaborator_count }}</p>
+    <p class="mini">Owner: {{ 'Guest' if is_owner and session.get('guest') else bracket['owner_name'] }} | Collaborators: {{ collaborator_count }}</p>
     <p class="mini">Share code: {{ bracket['share_code'] }}</p>
     <p class="mini">BYE teams: {% if bye_teams %}{{ bye_teams|join(', ') }}{% else %}None{% endif %}</p>
   </div>
@@ -22,7 +22,7 @@
   </div>
 </section>
 
-{% if is_owner %}
+{% if is_owner and not session.get('guest') %}
 <section class="card invite-card">
   <h2>Invite Voters</h2>
   <p class="sub">Invite by email. Votes determine each match winner in real time.</p>

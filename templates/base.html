@@ -16,7 +16,7 @@
         {% if session.get('user_id') %}
           <a href="{{ url_for('dashboard') }}">Dashboard</a>
           <a href="{{ url_for('new_bracket') }}">New Bracket</a>
-          <a href="{{ url_for('logout') }}">Logout</a>
+          <a href="{{ url_for('logout') }}"{% if session.get('guest') %} onclick="return confirm('Leave guest mode? You will lose access to your guest brackets.')"{% endif %}>{{ 'Exit Guest Mode' if session.get('guest') else 'Logout' }}</a>
         {% endif %}
       </nav>
     </header>

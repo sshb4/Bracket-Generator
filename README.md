@@ -1,6 +1,7 @@
 # Bates Brackets
 
 A web app to:
+- continue as a guest for the current browser session, then optionally register to keep brackets
 - register/login
 - auto-login immediately after signup
 - recover account password via email link
